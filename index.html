@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="ja" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>COSPA MAP — 東京・神奈川 コスパ最強飲食店マップ</title>
+  <meta name="description" content="食べログ王道名店・SNS話題店・地元の穴場を媒体問わず漏れなく網羅！東京・神奈川の本当にコスパ最強な飲食店を地図とシチュエーションで探せるマップ。" />
+  <meta name="theme-color" content="#0b0e14" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="COSPA MAP" />
+  <meta property="og:title" content="COSPA MAP — 東京・神奈川 コスパ最強飲食店マップ" />
+  <meta property="og:description" content="王道名店 × SNS話題 × 地元穴場。本当にコスパ最強な飲食店を地図とシチュエーションで探せる網羅グルメマップ。" />
+  <meta property="og:type" content="website" />
+  <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="./icon.svg" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./vendor/leaflet/leaflet.css" />
+  <link rel="stylesheet" href="./styles.css?v=5" />
+</head>
+<body>
+  <header class="app-header">
+    <div class="brand-group">
+      <div class="brand-logo" aria-hidden="true">🔥</div>
+      <div>
+        <h1 class="brand-title">COSPA MAP <span class="brand-badge">東京・神奈川</span></h1>
+        <p class="brand-subtitle">王道名店 × SNS話題 × 地元穴場 網羅コスパグルメマップ</p>
+      </div>
+    </div>
+
+    <div class="header-stats" aria-live="polite">
+      <span class="stat-pill"><strong id="stat-visible">0</strong> / <span id="stat-total">0</span> 軒</span>
+      <span class="stat-pill stat-pill--star">⭐ 行きたい <strong id="stat-fav">0</strong></span>
+      <span class="stat-pill stat-pill--done">✅ 行った <strong id="stat-visited">0</strong></span>
+    </div>
+
+    <div class="header-actions">
+      <button type="button" id="btn-gacha" class="btn btn--accent">🎲 今日どこ行く？</button>
+      <button type="button" id="btn-add" class="btn btn--primary">➕ 店を追加</button>
+      <button type="button" id="btn-export" class="btn btn--ghost" title="自分用データを含めてJSON保存">💾 保存</button>
+      <label class="btn btn--ghost file-label" title="JSONバックアップを読み込む">
+        📂 読込
+        <input type="file" id="input-import" accept="application/json" hidden />
+      </label>
+      <button type="button" id="btn-theme" class="btn btn--icon" aria-label="テーマ切替" title="ダーク / ライト切替">☀️</button>
+    </div>
+  </header>
+
+  <section class="filter-panel" aria-label="絞り込み条件">
+    <div class="filter-top-row">
+      <div class="search-box">
+        <span class="search-icon" aria-hidden="true">🔍</span>
+        <input
+          type="search"
+          id="search-input"
+          placeholder="店名・エリア・メニュー・特徴で検索（例：ローストビーフ、野毛、500円、海鮮…）"
+          autocomplete="off"
+        />
+      </div>
+
+      <div class="top-controls">
+        <select id="sort-select" class="select-control" aria-label="並び替え">
+          <option value="score">🔥 コスパ爆発度順</option>
+          <option value="priceAsc">💴 予算が安い順</option>
+          <option value="area">📍 エリア順</option>
+        </select>
+        <button type="button" id="btn-toggle-filters" class="btn btn--ghost btn--sm" aria-expanded="false">🎛 絞り込み <span id="filter-active-badge" class="filter-count-badge" hidden>0</span></button>
+        <button type="button" id="btn-reset" class="btn btn--ghost btn--sm">リセット</button>
+      </div>
+    </div>
+
+    <div id="filter-chips-wrap" class="filter-chips-wrap is-collapsed">
+      <div class="filter-row">
+        <span class="filter-label">エリア</span>
+        <div class="chip-group" id="pref-chips" role="group" aria-label="都道府県">
+          <button type="button" class="chip is-active" data-pref="ALL">すべて</button>
+          <button type="button" class="chip" data-pref="東京">東京</button>
+          <button type="button" class="chip" data-pref="神奈川">神奈川</button>
+        </div>
+        <div class="chip-divider" aria-hidden="true"></div>
+        <div class="chip-group chip-group--scroll" id="area-chips" role="group" aria-label="詳細エリア"></div>
+      </div>
+
+      <div class="filter-row">
+        <span class="filter-label">シーン</span>
+        <div class="chip-group" id="situation-chips" role="group" aria-label="シチュエーション"></div>
+      </div>
+
+      <div class="filter-row">
+        <span class="filter-label">ジャンル</span>
+        <div class="chip-group" id="genre-chips" role="group" aria-label="ジャンル"></div>
+      </div>
+
+      <div class="filter-row filter-row--multi">
+        <div class="filter-subrow">
+          <span class="filter-label">予算帯</span>
+          <div class="chip-group" id="budget-chips" role="group" aria-label="予算帯"></div>
+        </div>
+        <div class="filter-subrow">
+          <span class="filter-label">特徴</span>
+          <div class="chip-group" id="tag-chips" role="group" aria-label="コスパタグ"></div>
+        </div>
+        <div class="filter-subrow">
+          <span class="filter-label">マイ</span>
+          <div class="chip-group" id="status-chips" role="group" aria-label="マイステータス">
+            <button type="button" class="chip is-active" data-status="ALL">すべて</button>
+            <button type="button" class="chip" data-status="fav">⭐ 行きたい</button>
+            <button type="button" class="chip" data-status="visited">✅ 行った</button>
+            <button type="button" class="chip" data-status="custom">✏️ 自分追加</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <nav class="mobile-view-tabs" aria-label="表示切替">
+    <button type="button" class="mobile-tab is-active" data-view="split">🗺 マップ＋リスト</button>
+    <button type="button" class="mobile-tab" data-view="map">🗺 地図だけ</button>
+    <button type="button" class="mobile-tab" data-view="list">📋 リスト (<span id="mobile-list-count">0</span>)</button>
+  </nav>
+
+  <main class="workspace" data-mobile-view="split">
+    <section class="map-pane" aria-label="インタラクティブ地図">
+      <div class="map-toolbar">
+        <div class="map-jump-group">
+          <button type="button" class="map-pill" data-jump="all">全体</button>
+          <button type="button" class="map-pill" data-jump="tokyo">東京</button>
+          <button type="button" class="map-pill" data-jump="kanagawa">神奈川</button>
+          <button type="button" class="map-pill" id="btn-locate" title="現在地周辺を表示">📍 現在地</button>
+          <button type="button" class="map-pill" id="btn-bounds-filter" aria-pressed="false" title="今見えている地図範囲だけで絞り込む">🔍 この範囲</button>
+        </div>
+        <div class="map-legend" aria-label="ピン色の凡例">
+          <span class="legend-dot legend-dot--bug">原価バグ</span>
+          <span class="legend-dot legend-dot--senbero">せんべろ神</span>
+          <span class="legend-dot legend-dot--volume">ボリューム</span>
+          <span class="legend-dot legend-dot--luxury">高見え</span>
+        </div>
+      </div>
+      <div id="map" class="map-canvas"></div>
+      <div id="map-fallback" class="map-fallback" hidden>
+        <div class="map-fallback-inner">
+          <p class="map-fallback-title">🗺 地図タイルを読み込めませんでした（オフライン環境）</p>
+          <p class="map-fallback-desc">リスト表示・検索・ガチャ・Googleマップ／YouTubeショートへのリンクはそのまま使えます。</p>
+        </div>
+      </div>
+    </section>
+
+    <aside class="list-pane" aria-label="飲食店リスト">
+      <div id="restaurant-list" class="card-list"></div>
+    </aside>
+  </main>
+
+  <!-- 店舗詳細モーダル -->
+  <dialog id="detail-dialog" class="modal">
+    <div class="modal-inner" id="detail-content"></div>
+  </dialog>
+
+  <!-- お店を追加モーダル -->
+  <dialog id="add-dialog" class="modal">
+    <div class="modal-inner">
+      <div class="modal-header">
+        <div>
+          <h2 class="modal-title">➕ SNSで見つけたコスパ最強店を追加</h2>
+          <p class="modal-subtitle">追加したお店はこのブラウザに自動保存され、地図にもすぐ反映されます。</p>
+        </div>
+        <button type="button" class="icon-close" data-close-dialog="add-dialog" aria-label="閉じる">✕</button>
+      </div>
+
+      <form id="add-form" class="add-form">
+        <div class="form-grid">
+          <label class="field field--full">
+            <span>店名 <strong class="req">*</strong></span>
+            <input type="text" name="name" required placeholder="例：立呑み 晩杯屋 ○○店" />
+          </label>
+
+          <label class="field">
+            <span>都道府県 <strong class="req">*</strong></span>
+            <select name="prefecture" required>
+              <option value="東京">東京</option>
+              <option value="神奈川">神奈川</option>
+            </select>
+          </label>
+
+          <label class="field">
+            <span>エリア <strong class="req">*</strong></span>
+            <input type="text" name="area" required placeholder="例：新橋 / 横浜 / 溝の口" />
+          </label>
+
+          <label class="field">
+            <span>最寄駅</span>
+            <input type="text" name="station" placeholder="例：新橋駅 徒歩3分" />
+          </label>
+
+          <label class="field">
+            <span>住所</span>
+            <input type="text" name="address" placeholder="例：東京都港区新橋..." />
+          </label>
+
+          <label class="field">
+            <span>ジャンル <strong class="req">*</strong></span>
+            <select name="genre" required>
+              <option value="海鮮・寿司">海鮮・寿司</option>
+              <option value="肉・焼肉・とんかつ">肉・焼肉・とんかつ</option>
+              <option value="居酒屋・せんべろ">居酒屋・せんべろ</option>
+              <option value="中華・町中華">中華・町中華</option>
+              <option value="定食・洋食">定食・洋食</option>
+              <option value="イタリアン・ビストロ・その他">イタリアン・ビストロ・その他</option>
+            </select>
+          </label>
+
+          <label class="field">
+            <span>予算帯 <strong class="req">*</strong></span>
+            <select name="budgetTier" required>
+              <option value="〜1,000円">〜1,000円</option>
+              <option value="1,000〜2,000円" selected>1,000〜2,000円</option>
+              <option value="2,000〜4,000円">2,000〜4,000円</option>
+              <option value="4,000円〜">4,000円〜</option>
+            </select>
+          </label>
+
+          <label class="field">
+            <span>推しコスパメニュー <strong class="req">*</strong></span>
+            <input type="text" name="signatureMenu" required placeholder="例：厚切り刺身定食" />
+          </label>
+
+          <label class="field">
+            <span>価格目安 <strong class="req">*</strong></span>
+            <input type="text" name="signaturePrice" required placeholder="例：980円" />
+          </label>
+
+          <label class="field">
+            <span>コスパタグ</span>
+            <select name="cospaTag">
+              <option value="原価バグ">原価バグ</option>
+              <option value="ボリューム爆発">ボリューム爆発</option>
+              <option value="せんべろ神">せんべろ神</option>
+              <option value="高見え最強">高見え最強</option>
+            </select>
+          </label>
+
+          <label class="field">
+            <span>コスパ爆発度 (80〜100)</span>
+            <input type="number" name="cospaScore" min="70" max="100" value="94" />
+          </label>
+
+          <div class="field field--full">
+            <span>シチュエーション（複数可）</span>
+            <div class="checkbox-row">
+              <label><input type="checkbox" name="situations" value="1人サク飯" checked /> 1人サク飯</label>
+              <label><input type="checkbox" name="situations" value="ガッツリランチ" /> ガッツリランチ</label>
+              <label><input type="checkbox" name="situations" value="せんべろ・飲み会" /> せんべろ・飲み会</label>
+              <label><input type="checkbox" name="situations" value="デート高見え" /> デート高見え</label>
+              <label><input type="checkbox" name="situations" value="週末ご褒美" /> 週末ご褒美</label>
+            </div>
+          </div>
+
+          <label class="field field--full">
+            <span>ひとことキャッチコピー</span>
+            <input type="text" name="catchCopy" placeholder="例：これで980円は意味がわからない海鮮丼！" />
+          </label>
+
+          <label class="field field--full">
+            <span>コスパ最強の理由・SNSメモ</span>
+            <textarea name="reason" rows="2" placeholder="動画で見た推しポイントや魅力をメモ"></textarea>
+          </label>
+
+          <label class="field field--full">
+            <span>YouTubeショート / SNS URL（任意）</span>
+            <input type="url" name="youtubeUrl" placeholder="https://www.youtube.com/shorts/..." />
+          </label>
+
+          <label class="field">
+            <span>緯度 lat（空欄ならエリアから自動設定）</span>
+            <input type="number" step="any" name="lat" placeholder="35.6662" />
+          </label>
+
+          <label class="field">
+            <span>経度 lng（空欄ならエリアから自動設定）</span>
+            <input type="number" step="any" name="lng" placeholder="139.7583" />
+          </label>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn--ghost" data-close-dialog="add-dialog">キャンセル</button>
+          <button type="submit" class="btn btn--primary">マップに追加する</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
+  <!-- 今日どこ行く？セレンディピティガチャモーダル -->
+  <dialog id="gacha-dialog" class="modal modal--gacha">
+    <div class="modal-inner">
+      <div class="modal-header">
+        <div>
+          <h2 class="modal-title">🎲 今日どこ行く？セレンディピティガチャ</h2>
+          <p class="modal-subtitle" id="gacha-pool-info">現在の絞り込み条件からランダム選出</p>
+        </div>
+        <button type="button" class="icon-close" data-close-dialog="gacha-dialog" aria-label="閉じる">✕</button>
+      </div>
+      <div id="gacha-stage" class="gacha-stage"></div>
+      <div class="modal-footer modal-footer--center">
+        <button type="button" id="btn-gacha-reroll" class="btn btn--accent">🎲 もう1回まわす</button>
+      </div>
+    </div>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="./vendor/leaflet/leaflet.js"></script>
+  <script src="./data/restaurants.js?v=5"></script>
+  <script src="./app.js?v=5" defer></script>
+</body>
+</html>
