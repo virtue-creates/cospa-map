@@ -80,7 +80,9 @@ html,
 body {
   margin: 0;
   padding: 0;
+  width: 100%;
   height: 100%;
+  height: 100dvh;
   background: var(--bg);
   color: var(--ink);
   font-family: var(--font-sans);
@@ -88,9 +90,14 @@ body {
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
 }
 
 body {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
 }
 
@@ -132,32 +139,29 @@ textarea:focus-visible {
   color: var(--ink-subtle);
 }
 
-/* ---------- Floating Minimal Top Chrome ---------- */
+/* ---------- Minimal Top Chrome (Locked Flex Header — iOS Safari Safe) ---------- */
 .top-chrome {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  z-index: 900;
-  padding: max(10px, env(safe-area-inset-top)) 14px 8px;
+  position: relative;
+  z-index: 1200;
+  flex-shrink: 0;
+  padding: max(10px, env(safe-area-inset-top)) 12px 8px;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  pointer-events: none;
-  background: linear-gradient(to bottom, var(--bg) 0%, color-mix(in srgb, var(--bg) 82%, transparent) 72%, transparent 100%);
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  transform: translate3d(0, 0, 0);
 }
 
 .search-bar-shell {
-  pointer-events: auto;
   display: flex;
   align-items: center;
   gap: 6px;
-  height: 48px;
+  height: 44px;
   padding: 0 6px 0 12px;
   border-radius: 999px;
-  background: var(--surface);
+  background: var(--bg);
   border: 1px solid var(--border);
-  box-shadow: var(--shadow-sm);
   max-width: 680px;
   width: 100%;
 }
@@ -204,7 +208,7 @@ textarea:focus-visible {
   min-width: 0;
   border: none;
   background: transparent;
-  font-size: 13.5px;
+  font-size: 16px;
   color: var(--ink);
   outline: none;
 }
@@ -324,13 +328,18 @@ textarea:focus-visible {
 /* ---------- Workspace Layout (Mobile-First, Desktop Split) ---------- */
 .workspace {
   position: relative;
+  flex: 1;
+  min-height: 0;
   width: 100%;
-  height: 100%;
+  overflow: hidden;
   display: block;
 }
 
 .map-pane {
-  position: relative;
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  isolation: isolate;
   width: 100%;
   height: 100%;
   background: var(--bg);
@@ -347,9 +356,9 @@ textarea:focus-visible {
   filter: invert(100%) hue-rotate(180deg) brightness(90%) contrast(92%) saturate(65%);
 }
 
-/* Move Leaflet zoom controls neatly below top floating bar */
+/* Keep Leaflet zoom controls cleanly positioned inside map pane */
 .leaflet-top.leaflet-left {
-  top: 104px;
+  top: 10px;
   left: 10px;
 }
 
@@ -618,12 +627,13 @@ textarea:focus-visible {
 
 /* ---------- Mobile List View & Floating Switch Pill ---------- */
 .list-pane {
-  position: fixed;
+  position: absolute;
   inset: 0;
-  z-index: 600;
+  z-index: 20;
   background: var(--bg);
   overflow-y: auto;
-  padding: calc(var(--top-chrome-h) + 6px) 14px calc(92px + env(safe-area-inset-bottom));
+  overscroll-behavior: contain;
+  padding: 12px 14px calc(88px + env(safe-area-inset-bottom));
   -webkit-overflow-scrolling: touch;
 }
 
@@ -635,8 +645,8 @@ textarea:focus-visible {
   position: fixed;
   left: 50%;
   bottom: calc(18px + env(safe-area-inset-bottom));
-  transform: translateX(-50%);
-  z-index: 800;
+  transform: translate3d(-50%, 0, 0);
+  z-index: 1200;
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -655,7 +665,7 @@ textarea:focus-visible {
 }
 
 .mobile-switch-pill:active {
-  transform: translateX(-50%) scale(0.96);
+  transform: translate3d(-50%, 0, 0) scale(0.96);
 }
 
 .pill-count {
@@ -1259,7 +1269,7 @@ dialog.sheet::backdrop {
   border-radius: 10px;
   border: 1px solid var(--border);
   background: var(--surface);
-  font-size: 13px;
+  font-size: 16px;
   resize: vertical;
 }
 
@@ -1294,7 +1304,7 @@ dialog.sheet::backdrop {
   border-radius: 10px;
   border: 1px solid var(--border);
   background: var(--surface);
-  font-size: 12.5px;
+  font-size: 16px;
 }
 
 .detail-source {
@@ -1327,7 +1337,7 @@ dialog.sheet::backdrop {
   border: 1px solid var(--border);
   background: var(--bg);
   color: var(--ink);
-  font-size: 13.5px;
+  font-size: 16px;
 }
 
 .req { color: var(--accent); }
@@ -1394,14 +1404,10 @@ dialog.sheet::backdrop {
    ============================================================ */
 @media (min-width: 920px) {
   .top-chrome {
-    position: sticky;
-    background: var(--surface);
-    border-bottom: 1px solid var(--border);
     padding: 10px 18px 10px;
     flex-direction: row;
     align-items: center;
     gap: 14px;
-    pointer-events: auto;
   }
 
   .search-bar-shell {
@@ -1411,21 +1417,23 @@ dialog.sheet::backdrop {
     background: var(--bg);
   }
 
+  .search-field input {
+    font-size: 13.5px;
+  }
+
   .quick-strip {
     flex: 1;
     min-width: 0;
   }
 
-  body {
-    display: flex;
-    flex-direction: column;
-  }
-
   .workspace {
-    flex: 1;
-    min-height: 0;
     display: grid;
     grid-template-columns: 410px 1fr;
+  }
+
+  .map-pane {
+    position: relative;
+    inset: auto;
   }
 
   .workspace[data-mobile-view="map"] .list-pane {

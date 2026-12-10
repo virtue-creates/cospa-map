@@ -372,6 +372,15 @@
         renderMapMarkers(getFilteredSpots(), false);
       }
     });
+
+    const handleViewportResize = () => {
+      if (window.scrollY !== 0) window.scrollTo(0, 0);
+      if (map) map.invalidateSize();
+    };
+    window.addEventListener("resize", handleViewportResize);
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener("resize", handleViewportResize);
+    }
   }
 
   function renderVectorBaseLayer() {
