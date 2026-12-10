@@ -4,8 +4,8 @@
   "description": "王道名店・SNS話題店・地元穴場を媒体問わず網羅した東京・神奈川コスパ最強グルメマップ",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#0b0e14",
-  "theme_color": "#0b0e14",
+  "background_color": "#f6f5f0",
+  "theme_color": "#f6f5f0",
   "lang": "ja",
   "icons": [
     {

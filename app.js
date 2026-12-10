@@ -83,8 +83,9 @@
     visited: {},
     memos: {},
     videoUrls: {},
-    theme: "dark",
+    theme: "light",
     selectedId: null,
+    mobileView: "map",
     filters: {
       query: "",
       pref: "ALL",
@@ -112,6 +113,10 @@
   let gachaTimer = null;
 
   // ---------- Helpers ----------
+  function isMobileViewport() {
+    return window.matchMedia("(max-width: 919px)").matches;
+  }
+
   function escapeHtml(value) {
     return String(value ?? "")
       .replace(/&/g, "&amp;")
@@ -133,7 +138,7 @@
     if (Number.isFinite(num) && num > 0) {
       return `¥${num.toLocaleString("ja-JP")}`;
     }
-    return `${spot.cospaScore || 90}pt`;
+    return `${spot.cospaScore || 90}`;
   }
 
   function getSpotVideoUrl(spot) {
@@ -170,14 +175,7 @@
     const direct = getSpotVideoUrl(spot);
     if (direct) return direct;
     const q = `${spot.name} ${spot.area} #shorts`;
-    // sp=EgIYAQ%3D%3D restricts search results to short videos (< 4 min)
     return `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}&sp=EgIYAQ%3D%3D`;
-  }
-
-  function buildShareUrl(spot) {
-    const url = new URL(window.location.href);
-    url.searchParams.set("spot", spot.id);
-    return url.toString();
   }
 
   function buildGoogleMapsUrl(spot) {
@@ -190,6 +188,12 @@
     return `https://www.google.com/search?q=${encodeURIComponent(q)}`;
   }
 
+  function buildShareUrl(spot) {
+    const url = new URL(window.location.href);
+    url.searchParams.set("spot", spot.id);
+    return url.toString();
+  }
+
   function showToast(msg) {
     const el = document.getElementById("toast");
     if (!el) return;
@@ -198,9 +202,10 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => {
       el.hidden = true;
-    }, 2600);
+    }, 2400);
   }
 
+  // ---------- Persistence ----------
   function loadPersistedState() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
@@ -213,7 +218,7 @@
       if (Array.isArray(parsed.customSpots)) state.customSpots = parsed.customSpots;
       if (parsed.theme === "light" || parsed.theme === "dark") state.theme = parsed.theme;
     } catch {
-      // Ignore malformed localStorage
+      // Ignore malformed storage
     }
   }
 
@@ -231,7 +236,7 @@
         })
       );
     } catch {
-      showToast("ローカル保存に失敗しました（容量超過など）");
+      showToast("ローカル保存に失敗しました");
     }
   }
 
@@ -273,7 +278,6 @@
           spot.signaturePrice,
           spot.catchCopy,
           spot.reason,
-          spot.snsAngle,
           spot.tips,
           state.memos[spot.id] || "",
         ]
@@ -302,9 +306,34 @@
   function applyTheme(theme) {
     state.theme = theme;
     document.documentElement.setAttribute("data-theme", theme);
-    const btn = document.getElementById("btn-theme");
-    if (btn) btn.textContent = theme === "dark" ? "☀️" : "🌙";
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) metaTheme.setAttribute("content", theme === "dark" ? "#0f1115" : "#f6f5f0");
+    const themeLabel = document.getElementById("theme-label");
+    if (themeLabel) themeLabel.textContent = theme === "dark" ? "ライトモードに切替" : "ダークモードに切替";
     updateMapTiles();
+  }
+
+  // ---------- Mobile View Toggle ----------
+  function setMobileView(view) {
+    state.mobileView = view;
+    const workspace = document.getElementById("workspace");
+    if (workspace) workspace.setAttribute("data-mobile-view", view);
+
+    const label = document.getElementById("mobile-switch-label");
+    const icon = document.getElementById("mobile-switch-icon");
+    if (label && icon) {
+      if (view === "list") {
+        label.textContent = "地図を見る";
+        icon.innerHTML = '<path d="M3 6.5 9 4l6 2.5L21 4v13.5L15 20l-6-2.5L3 20V6.5Z"/><path d="M9 4v13.5M15 6.5V20"/>';
+      } else {
+        label.textContent = "リストを見る";
+        icon.innerHTML = '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>';
+      }
+    }
+
+    if (view === "map" && map) {
+      setTimeout(() => map.invalidateSize(), 100);
+    }
   }
 
   // ---------- Map ----------
@@ -318,7 +347,7 @@
 
     map = window.L.map(mapEl, {
       center: [35.58, 139.68],
-      zoom: 11,
+      zoom: 10,
       zoomControl: true,
     });
 
@@ -332,6 +361,15 @@
     map.on("moveend", () => {
       if (state.filters.inBounds) {
         renderAll({ fitBounds: false });
+      }
+    });
+
+    map.on("click", () => {
+      if (state.selectedId) {
+        state.selectedId = null;
+        renderPreviewCard(null);
+        document.querySelectorAll(".spot-card.is-selected").forEach((el) => el.classList.remove("is-selected"));
+        renderMapMarkers(getFilteredSpots(), false);
       }
     });
   }
@@ -348,198 +386,43 @@
     const waterStyle = {
       color: isLight ? "#93c5fd" : "#1e3a5f",
       weight: 1.5,
-      fillColor: isLight ? "#dbeafe" : "#0c192c",
-      fillOpacity: 0.92,
+      fillColor: isLight ? "#e0f2fe" : "#0c192c",
+      fillOpacity: 0.9,
       interactive: false,
     };
 
-    // 東京湾（概略海岸線）
     window.L.polygon(
       [
-        [35.665, 139.87],
-        [35.645, 139.81],
-        [35.648, 139.775],
-        [35.62, 139.752],
-        [35.585, 139.752],
-        [35.55, 139.782],
-        [35.525, 139.765],
-        [35.485, 139.705],
-        [35.455, 139.65],
-        [35.435, 139.655],
-        [35.395, 139.645],
-        [35.34, 139.648],
-        [35.29, 139.685],
-        [35.22, 139.72],
-        [35.22, 140.02],
-        [35.52, 140.02],
-        [35.66, 140.0],
+        [35.665, 139.87], [35.645, 139.81], [35.648, 139.775], [35.62, 139.752],
+        [35.585, 139.752], [35.55, 139.782], [35.525, 139.765], [35.485, 139.705],
+        [35.455, 139.65], [35.435, 139.655], [35.395, 139.645], [35.34, 139.648],
+        [35.29, 139.685], [35.22, 139.72], [35.22, 140.02], [35.66, 140.0],
       ],
       waterStyle
     ).addTo(layer);
 
-    // 相模湾（概略海岸線）
     window.L.polygon(
       [
-        [35.26, 139.12],
-        [35.31, 139.25],
-        [35.318, 139.35],
-        [35.316, 139.42],
-        [35.308, 139.485],
-        [35.306, 139.545],
-        [35.29, 139.575],
-        [35.24, 139.61],
-        [35.14, 139.63],
-        [35.08, 139.63],
-        [35.08, 139.12],
+        [35.26, 139.12], [35.31, 139.25], [35.318, 139.35], [35.316, 139.42],
+        [35.308, 139.485], [35.306, 139.545], [35.29, 139.575], [35.24, 139.61],
+        [35.14, 139.63], [35.08, 139.63], [35.08, 139.12],
       ],
       waterStyle
-    ).addTo(layer);
-
-    // 主要河川（多摩川・荒川）
-    const riverStyle = {
-      color: isLight ? "rgba(59,130,246,0.45)" : "rgba(56,189,248,0.28)",
-      weight: 3,
-      interactive: false,
-    };
-    window.L.polyline(
-      [
-        [35.69, 139.38],
-        [35.65, 139.48],
-        [35.62, 139.58],
-        [35.59, 139.64],
-        [35.555, 139.69],
-        [35.535, 139.74],
-        [35.53, 139.78],
-      ],
-      riverStyle
-    ).addTo(layer);
-    window.L.polyline(
-      [
-        [35.81, 139.68],
-        [35.785, 139.735],
-        [35.755, 139.795],
-        [35.72, 139.83],
-        [35.655, 139.85],
-      ],
-      riverStyle
-    ).addTo(layer);
-
-    // 主要鉄道路線（山手線・中央線・東海道線・田園都市/小田急）
-    const yamanoteStyle = {
-      color: isLight ? "rgba(16,185,129,0.55)" : "rgba(52,211,153,0.4)",
-      weight: 2.5,
-      interactive: false,
-    };
-    window.L.polygon(
-      [
-        [35.681, 139.767],
-        [35.692, 139.771],
-        [35.713, 139.777],
-        [35.732, 139.766],
-        [35.729, 139.711],
-        [35.691, 139.700],
-        [35.658, 139.702],
-        [35.647, 139.710],
-        [35.634, 139.716],
-        [35.626, 139.723],
-        [35.628, 139.739],
-        [35.666, 139.758],
-      ],
-      { ...yamanoteStyle, fill: false }
     ).addTo(layer);
 
     const railStyle = {
-      color: isLight ? "rgba(100,116,139,0.38)" : "rgba(148,163,184,0.24)",
+      color: isLight ? "rgba(100,116,139,0.34)" : "rgba(148,163,184,0.22)",
       weight: 1.8,
       dashArray: "5 5",
       interactive: false,
     };
-    // 東海道線（東京→品川→川崎→横浜→戸塚→大船→藤沢→平塚）
     window.L.polyline(
       [
-        [35.681, 139.767],
-        [35.628, 139.739],
-        [35.562, 139.716],
-        [35.531, 139.697],
-        [35.508, 139.676],
-        [35.466, 139.622],
-        [35.401, 139.534],
-        [35.354, 139.531],
-        [35.339, 139.488],
-        [35.328, 139.350],
+        [35.681, 139.767], [35.628, 139.739], [35.562, 139.716], [35.531, 139.697],
+        [35.466, 139.622], [35.401, 139.534], [35.354, 139.531], [35.339, 139.488], [35.328, 139.350],
       ],
       railStyle
     ).addTo(layer);
-    // 中央線（東京→新宿→中野→高円寺→吉祥寺）
-    window.L.polyline(
-      [
-        [35.681, 139.767],
-        [35.691, 139.700],
-        [35.706, 139.666],
-        [35.705, 139.650],
-        [35.703, 139.580],
-      ],
-      railStyle
-    ).addTo(layer);
-    // 東横・田園都市・小田急方面
-    window.L.polyline(
-      [
-        [35.658, 139.702],
-        [35.600, 139.610],
-        [35.532, 139.438],
-        [35.439, 139.364],
-      ],
-      railStyle
-    ).addTo(layer);
-
-    // 主要駅＆海域ラベル
-    const hubs = [
-      ["東京", 35.681, 139.767],
-      ["新宿", 35.691, 139.700],
-      ["渋谷", 35.658, 139.702],
-      ["池袋", 35.730, 139.711],
-      ["上野", 35.713, 139.777],
-      ["北千住", 35.750, 139.805],
-      ["吉祥寺", 35.703, 139.580],
-      ["蒲田", 35.562, 139.716],
-      ["川崎", 35.531, 139.697],
-      ["武蔵小杉", 35.576, 139.660],
-      ["溝の口", 35.600, 139.610],
-      ["横浜", 35.466, 139.622],
-      ["野毛・関内", 35.446, 139.634],
-      ["大船", 35.354, 139.531],
-      ["藤沢", 35.339, 139.488],
-      ["鎌倉", 35.319, 139.550],
-      ["本厚木", 35.439, 139.364],
-      ["相模大野", 35.532, 139.438],
-      ["平塚", 35.328, 139.350],
-    ];
-    hubs.forEach(([label, lat, lng]) => {
-      window.L.marker([lat, lng], {
-        interactive: false,
-        zIndexOffset: -500,
-        icon: window.L.divIcon({
-          className: "vector-hub-wrap",
-          html: `<span class="vector-hub-label">${label}</span>`,
-          iconSize: [0, 0],
-        }),
-      }).addTo(layer);
-    });
-
-    [
-      ["東 京 湾", 35.53, 139.86],
-      ["相 模 湾", 35.24, 139.42],
-    ].forEach(([label, lat, lng]) => {
-      window.L.marker([lat, lng], {
-        interactive: false,
-        zIndexOffset: -600,
-        icon: window.L.divIcon({
-          className: "vector-hub-wrap",
-          html: `<span class="vector-water-label">${label}</span>`,
-          iconSize: [0, 0],
-        }),
-      }).addTo(layer);
-    });
 
     vectorBaseLayer = layer.addTo(map);
   }
@@ -551,7 +434,6 @@
       tileLayer = null;
     }
 
-    // まずベクターベースを敷いておき、リアル地図タイルが正常に読めたら自動で上に被さる
     renderVectorBaseLayer();
 
     const providers = [
@@ -565,9 +447,7 @@
       },
     ];
 
-    if (tileProviderIdx >= providers.length) {
-      return;
-    }
+    if (tileProviderIdx >= providers.length) return;
 
     tileErrorCount = 0;
     tileLoadedCount = 0;
@@ -612,31 +492,38 @@
       const icon = window.L.divIcon({
         className: "cospa-marker-wrap",
         html: useDot
-          ? `<div class="cospa-pin cospa-pin--${variant} cospa-pin--dot" title="${escapeHtml(spot.name)} (${escapeHtml(spot.signaturePrice)})">${isFav ? "★" : ""}</div>`
-          : `<div class="cospa-pin cospa-pin--${variant}${isActive ? " is-active" : ""}">${isFav ? "⭐ " : ""}${escapeHtml(label)}</div>`,
+          ? `<div class="cospa-pin cospa-pin--${variant} cospa-pin--dot">${isFav ? "★" : ""}</div>`
+          : `<div class="cospa-pin cospa-pin--${variant}${isActive ? " is-active" : ""}">${isFav ? "★ " : ""}${escapeHtml(label)}</div>`,
         iconSize: [0, 0],
       });
 
-      const marker = window.L.marker([lat, lng], { icon });
+      const marker = window.L.marker([lat, lng], {
+        icon,
+        zIndexOffset: isActive ? 800 : 0,
+      });
+
       if (useDot) {
         marker.bindTooltip(`${spot.name}（${spot.signaturePrice}）`, { direction: "top", offset: [0, -8] });
       }
 
-      const popupHtml = `
-        <div class="popup-box">
-          <p class="popup-title">${escapeHtml(spot.name)}</p>
-          <p class="popup-meta">${escapeHtml(spot.area)} ・ ${escapeHtml(spot.station || "")}</p>
-          <p class="popup-menu">${escapeHtml(spot.signatureMenu)}（${escapeHtml(spot.signaturePrice)}）</p>
-          <div class="popup-actions">
-            <button type="button" class="popup-btn popup-btn--primary" data-popup-detail="${escapeHtml(spot.id)}">詳細</button>
-            <a class="popup-btn" href="${buildYouTubeUrl(spot)}" target="_blank" rel="noopener noreferrer">🎥 ショート</a>
-            <a class="popup-btn" href="${buildGoogleMapsUrl(spot)}" target="_blank" rel="noopener noreferrer">📍 地図</a>
+      if (!isMobileViewport()) {
+        const popupHtml = `
+          <div class="popup-box">
+            <p class="popup-title">${escapeHtml(spot.name)}</p>
+            <p class="popup-meta">${escapeHtml(spot.area)} ・ ${escapeHtml(spot.station || "")}</p>
+            <p class="popup-menu">${escapeHtml(spot.signatureMenu)}（${escapeHtml(spot.signaturePrice)}）</p>
+            <div class="popup-actions">
+              <button type="button" class="popup-btn popup-btn--primary" data-popup-detail="${escapeHtml(spot.id)}">詳細</button>
+              <a class="popup-btn" href="${buildYouTubeUrl(spot)}" target="_blank" rel="noopener noreferrer">ショート</a>
+              <a class="popup-btn" href="${buildGoogleMapsUrl(spot)}" target="_blank" rel="noopener noreferrer">地図</a>
+            </div>
           </div>
-        </div>
-      `;
+        `;
+        marker.bindPopup(popupHtml, { closeButton: true, maxWidth: 270 });
+      }
 
-      marker.bindPopup(popupHtml, { closeButton: true, maxWidth: 280 });
-      marker.on("click", () => {
+      marker.on("click", (ev) => {
+        window.L.DomEvent.stopPropagation(ev);
         selectSpot(spot.id, { scrollCard: true, flyTo: false });
       });
 
@@ -645,54 +532,78 @@
     });
 
     if (shouldFitBounds && bounds.length > 0) {
-      map.fitBounds(bounds, { padding: [24, 24], maxZoom: 14 });
+      map.fitBounds(bounds, { padding: [36, 36], maxZoom: 14 });
     }
   }
 
-  function jumpMap(region) {
-    if (!map) return;
-    if (region === "tokyo") {
-      map.flyTo([35.695, 139.74], 12, { duration: 0.55 });
-    } else if (region === "kanagawa") {
-      map.flyTo([35.46, 139.62], 11, { duration: 0.55 });
-    } else {
-      const visible = getFilteredSpots();
-      const coords = visible
-        .filter((s) => Number.isFinite(Number(s.lat)) && Number.isFinite(Number(s.lng)))
-        .map((s) => [Number(s.lat), Number(s.lng)]);
-      if (coords.length > 0) {
-        map.fitBounds(coords, { padding: [36, 36], maxZoom: 13 });
-      } else {
-        map.flyTo([35.58, 139.68], 10, { duration: 0.55 });
-      }
+  function renderPreviewCard(spot) {
+    const el = document.getElementById("map-preview-card");
+    if (!el) return;
+    if (!spot || !isMobileViewport()) {
+      el.hidden = true;
+      return;
     }
+
+    const variant = tagVariant(spot.cospaTag);
+    const isFav = !!state.favorites[spot.id];
+    el.hidden = false;
+    el.innerHTML = `
+      <div class="preview-top">
+        <div style="min-width:0;">
+          <div class="preview-eyebrow">
+            <span class="card-tag-label card-tag-label--${variant}">${escapeHtml(spot.cospaTag)}</span>
+            <span>·</span>
+            <span>${escapeHtml(spot.area)}</span>
+            <span>·</span>
+            <span>${escapeHtml(spot.genre)}</span>
+          </div>
+          <h3 class="preview-name">${escapeHtml(spot.name)}</h3>
+        </div>
+        <span class="score-pill">${escapeHtml(spot.cospaScore || 90)}</span>
+      </div>
+      <div class="preview-menu">
+        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(spot.signatureMenu)}</span>
+        <span class="preview-price">${escapeHtml(spot.signaturePrice)}</span>
+      </div>
+      <div class="preview-actions">
+        <button type="button" class="btn btn--primary btn--sm" data-popup-detail="${escapeHtml(spot.id)}" style="flex:1;">詳細を見る</button>
+        <a class="btn btn--sm" href="${buildYouTubeUrl(spot)}" target="_blank" rel="noopener noreferrer" data-stop-card>ショート</a>
+        <a class="btn btn--sm" href="${buildGoogleMapsUrl(spot)}" target="_blank" rel="noopener noreferrer" data-stop-card>Googleマップ</a>
+        <button type="button" class="icon-btn" data-preview-fav="${escapeHtml(spot.id)}" aria-label="行きたい">${isFav ? "★" : "☆"}</button>
+      </div>
+    `;
   }
 
   function selectSpot(id, options = { scrollCard: false, flyTo: true }) {
     state.selectedId = id;
+    const spot = getAllSpots().find((s) => s.id === id);
+    if (!spot) return;
 
     document.querySelectorAll(".spot-card").forEach((el) => {
       el.classList.toggle("is-selected", el.dataset.id === id);
     });
 
-    const spot = getAllSpots().find((s) => s.id === id);
-    if (!spot) return;
-
-    if (options.scrollCard) {
+    if (options.scrollCard && !isMobileViewport()) {
       const card = document.querySelector(`.spot-card[data-id="${CSS.escape(id)}"]`);
       if (card) card.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
+
+    renderMapMarkers(getFilteredSpots(), false);
 
     if (map && markerById.has(id)) {
       const marker = markerById.get(id);
       if (options.flyTo) {
         map.flyTo([Number(spot.lat), Number(spot.lng)], Math.max(map.getZoom(), 14), { duration: 0.45 });
       }
-      marker.openPopup();
+      if (isMobileViewport()) {
+        renderPreviewCard(spot);
+      } else {
+        marker.openPopup();
+      }
     }
   }
 
-  // ---------- Filter Chips Rendering ----------
+  // ---------- Filter UI Rendering ----------
   function renderStaticFilterChips() {
     renderChipList("situation-chips", SITUATIONS, "situation");
     renderChipList("genre-chips", GENRES, "genre");
@@ -706,7 +617,7 @@
     container.innerHTML = items
       .map(
         (item) =>
-          `<button type="button" class="chip${state.filters[filterKey] === item ? " is-active" : ""}" data-filter-key="${filterKey}" data-filter-val="${escapeHtml(item)}">${escapeHtml(item)}</button>`
+          `<button type="button" class="f-chip${state.filters[filterKey] === item ? " is-active" : ""}" data-filter-key="${filterKey}" data-filter-val="${escapeHtml(item)}">${escapeHtml(item)}</button>`
       )
       .join("");
   }
@@ -717,37 +628,65 @@
     const all = getAllSpots().filter((s) => state.filters.pref === "ALL" || s.prefecture === state.filters.pref);
     const counts = new Map();
     all.forEach((s) => counts.set(s.area, (counts.get(s.area) || 0) + 1));
-    const areas = [...counts.keys()].sort((a, b) => (counts.get(b) - counts.get(a)) || a.localeCompare(b, "ja"));
+    const areas = [...counts.keys()].sort((a, b) => counts.get(b) - counts.get(a) || a.localeCompare(b, "ja"));
 
     if (state.filters.area !== "ALL" && !areas.includes(state.filters.area)) {
       state.filters.area = "ALL";
     }
 
-    const html = [
-      `<button type="button" class="chip${state.filters.area === "ALL" ? " is-active" : ""}" data-area="ALL">全エリア<span class="chip-count">${all.length}</span></button>`,
+    container.innerHTML = [
+      `<button type="button" class="f-chip${state.filters.area === "ALL" ? " is-active" : ""}" data-area="ALL">全エリア <span class="chip-count">${all.length}</span></button>`,
       ...areas.map(
         (area) =>
-          `<button type="button" class="chip${state.filters.area === area ? " is-active" : ""}" data-area="${escapeHtml(area)}">${escapeHtml(area)}<span class="chip-count">${counts.get(area)}</span></button>`
+          `<button type="button" class="f-chip${state.filters.area === area ? " is-active" : ""}" data-area="${escapeHtml(area)}">${escapeHtml(area)} <span class="chip-count">${counts.get(area)}</span></button>`
       ),
     ].join("");
-    container.innerHTML = html;
   }
 
-  function updateActiveFilterBadge() {
-    const badge = document.getElementById("filter-active-badge");
-    if (!badge) return;
+  function syncQuickStripAndSheetChips() {
     const f = state.filters;
-    let count = 0;
-    if (f.pref !== "ALL") count++;
-    if (f.area !== "ALL") count++;
-    if (f.situation !== "ALL") count++;
-    if (f.genre !== "ALL") count++;
-    if (f.budget !== "ALL") count++;
-    if (f.cospaTag !== "ALL") count++;
-    if (f.status !== "ALL") count++;
-    if (f.inBounds) count++;
-    badge.textContent = String(count);
-    badge.hidden = count === 0;
+    const hasAnyFilter =
+      f.pref !== "ALL" ||
+      f.area !== "ALL" ||
+      f.situation !== "ALL" ||
+      f.genre !== "ALL" ||
+      f.budget !== "ALL" ||
+      f.cospaTag !== "ALL" ||
+      f.status !== "ALL" ||
+      f.inBounds;
+
+    const strip = document.getElementById("quick-strip");
+    if (strip) {
+      strip.querySelectorAll("[data-quick='all']").forEach((b) => b.classList.toggle("is-active", !hasAnyFilter));
+      strip.querySelectorAll("[data-quick-pref]").forEach((b) => b.classList.toggle("is-active", f.pref === b.dataset.quickPref));
+      strip.querySelectorAll("[data-quick-tag]").forEach((b) => b.classList.toggle("is-active", f.cospaTag === b.dataset.quickTag));
+      strip.querySelectorAll("[data-quick-status]").forEach((b) => b.classList.toggle("is-active", f.status === b.dataset.quickStatus));
+    }
+
+    document.querySelectorAll("#pref-chips .f-chip").forEach((el) => {
+      el.classList.toggle("is-active", el.dataset.pref === f.pref);
+    });
+    document.querySelectorAll("#status-chips .f-chip").forEach((el) => {
+      el.classList.toggle("is-active", el.dataset.status === f.status);
+    });
+
+    const resetInline = document.getElementById("btn-reset-inline");
+    if (resetInline) resetInline.hidden = !hasAnyFilter && !f.query.trim();
+
+    const badge = document.getElementById("filter-active-badge");
+    if (badge) {
+      let count = 0;
+      if (f.pref !== "ALL") count++;
+      if (f.area !== "ALL") count++;
+      if (f.situation !== "ALL") count++;
+      if (f.genre !== "ALL") count++;
+      if (f.budget !== "ALL") count++;
+      if (f.cospaTag !== "ALL") count++;
+      if (f.status !== "ALL") count++;
+      if (f.inBounds) count++;
+      badge.textContent = String(count);
+      badge.hidden = count === 0;
+    }
   }
 
   // ---------- Cards Rendering ----------
@@ -758,8 +697,8 @@
     if (spots.length === 0) {
       listEl.innerHTML = `
         <div class="empty-state">
-          <p>条件に一致するお店がありませんでした。</p>
-          <button type="button" class="btn btn--accent" id="btn-empty-reset">条件をリセットする</button>
+          <p>条件に一致するお店がありませんでした</p>
+          <button type="button" class="btn btn--primary btn--sm" id="btn-empty-reset">条件をリセット</button>
         </div>
       `;
       const btn = document.getElementById("btn-empty-reset");
@@ -772,57 +711,46 @@
         const variant = tagVariant(spot.cospaTag);
         const isFav = !!state.favorites[spot.id];
         const isVisited = !!state.visited[spot.id];
-        const hasMemo = Boolean((state.memos[spot.id] || "").trim());
         const hasVideo = Boolean(getSpotVideoUrl(spot));
 
         return `
           <article class="spot-card${state.selectedId === spot.id ? " is-selected" : ""}" data-id="${escapeHtml(spot.id)}">
-            <div class="card-top">
-              <div class="card-badges">
-                <span class="tag-badge tag-badge--${variant}">${escapeHtml(spot.cospaTag || "コスパ最強")}</span>
-                <span class="meta-pill">${escapeHtml(spot.prefecture)}・${escapeHtml(spot.area)}</span>
-                <span class="meta-pill">${escapeHtml(spot.genre)}</span>
-                ${spot.isCustom ? '<span class="meta-pill">✏️ 自分追加</span>' : ""}
+            <div class="card-meta-row">
+              <div class="card-eyebrow">
+                <span class="card-tag-label card-tag-label--${variant}">${escapeHtml(spot.cospaTag || "コスパ")}</span>
+                <span>·</span>
+                <span>${escapeHtml(spot.area)}</span>
+                <span>·</span>
+                <span>${escapeHtml(spot.genre)}</span>
               </div>
-              <span class="score-badge">コスパ ${escapeHtml(spot.cospaScore || 90)}</span>
+              <span class="score-pill">${escapeHtml(spot.cospaScore || 90)}</span>
             </div>
 
-            <div class="card-header">
+            <div class="card-title-block">
               <h2 class="card-name">${escapeHtml(spot.name)}</h2>
-              <p class="card-station">🚉 ${escapeHtml(spot.station || spot.address || "")} ・ 予算 ${escapeHtml(spot.budgetTier)}</p>
+              <p class="card-station">${escapeHtml(spot.station || spot.address || "")} · ${escapeHtml(spot.budgetTier)}</p>
             </div>
 
-            <div class="signature-bar">
-              <span class="signature-menu">🍽 ${escapeHtml(spot.signatureMenu)}</span>
-              <span class="signature-price">${escapeHtml(spot.signaturePrice)}</span>
+            <div class="card-dish-row">
+              <span class="card-dish-name">${escapeHtml(spot.signatureMenu)}</span>
+              <span class="card-dish-price">${escapeHtml(spot.signaturePrice)}</span>
             </div>
 
-            <p class="card-catch">${escapeHtml(spot.catchCopy || "")}</p>
-            <p class="card-reason">${escapeHtml(spot.reason || "")}</p>
+            <p class="card-catch">${escapeHtml(spot.catchCopy || spot.reason || "")}</p>
 
-            <div class="situation-list">
-              ${(spot.situations || [])
-                .map((s) => `<span class="situation-pill">#${escapeHtml(s)}</span>`)
-                .join("")}
-              ${hasMemo ? '<span class="situation-pill">📝 メモあり</span>' : ""}
-            </div>
-
-            <div class="card-actions">
-              <button type="button" class="action-btn${isFav ? " is-fav" : ""}" data-action="fav" data-id="${escapeHtml(spot.id)}">
-                ${isFav ? "⭐ 行きたい済" : "☆ 行きたい"}
+            <div class="card-footer">
+              <button type="button" class="mini-action${isFav ? " is-fav" : ""}" data-action="fav" data-id="${escapeHtml(spot.id)}">
+                ${isFav ? "★ 行きたい" : "☆ 行きたい"}
               </button>
-              <button type="button" class="action-btn${isVisited ? " is-visited" : ""}" data-action="visited" data-id="${escapeHtml(spot.id)}">
-                ${isVisited ? "✅ 行った" : "○ 行った"}
+              <button type="button" class="mini-action${isVisited ? " is-visited" : ""}" data-action="visited" data-id="${escapeHtml(spot.id)}">
+                ${isVisited ? "✓ 行った" : "行った"}
               </button>
-              <a class="action-btn action-btn--yt" href="${buildYouTubeUrl(spot)}" target="_blank" rel="noopener noreferrer" data-stop-card>
-                ${hasVideo ? "▶ 紐づけ動画" : "🎥 ショート"}
+              <a class="mini-action mini-action--push" href="${buildYouTubeUrl(spot)}" target="_blank" rel="noopener noreferrer" data-stop-card>
+                ${hasVideo ? "▶ 動画" : "ショート"}
               </a>
-              <a class="action-btn action-btn--map" href="${buildGoogleMapsUrl(spot)}" target="_blank" rel="noopener noreferrer" data-stop-card>
-                📍 Googleマップ
+              <a class="mini-action" href="${buildGoogleMapsUrl(spot)}" target="_blank" rel="noopener noreferrer" data-stop-card>
+                地図
               </a>
-              <button type="button" class="action-btn action-btn--detail" data-action="detail" data-id="${escapeHtml(spot.id)}">
-                詳細 →
-              </button>
             </div>
           </article>
         `;
@@ -844,14 +772,19 @@
     setText("stat-fav", favCount);
     setText("stat-visited", visitedCount);
     setText("mobile-list-count", filteredCount);
+    setText("filter-apply-count", filteredCount);
   }
 
   function renderAll(options = { fitBounds: false }) {
     const spots = getFilteredSpots();
     updateStats(spots.length);
-    updateActiveFilterBadge();
+    syncQuickStripAndSheetChips();
     renderCards(spots);
     renderMapMarkers(spots, options.fitBounds);
+    if (state.selectedId && !spots.some((s) => s.id === state.selectedId)) {
+      state.selectedId = null;
+      renderPreviewCard(null);
+    }
   }
 
   function resetFilters() {
@@ -868,30 +801,22 @@
       sort: "score",
     };
 
-    const btnBoundsFilter = document.getElementById("btn-bounds-filter");
-    if (btnBoundsFilter) {
-      btnBoundsFilter.classList.remove("is-active");
-      btnBoundsFilter.setAttribute("aria-pressed", "false");
-    }
-
     const searchInput = document.getElementById("search-input");
     if (searchInput) searchInput.value = "";
     const sortSelect = document.getElementById("sort-select");
     if (sortSelect) sortSelect.value = "score";
-
-    document.querySelectorAll("#pref-chips .chip").forEach((el) => {
-      el.classList.toggle("is-active", el.dataset.pref === "ALL");
-    });
-    document.querySelectorAll("#status-chips .chip").forEach((el) => {
-      el.classList.toggle("is-active", el.dataset.status === "ALL");
-    });
+    const btnBounds = document.getElementById("btn-bounds-filter");
+    if (btnBounds) {
+      btnBounds.classList.remove("is-active");
+      btnBounds.setAttribute("aria-pressed", "false");
+    }
 
     renderStaticFilterChips();
     renderAreaChips();
     renderAll({ fitBounds: true });
   }
 
-  // ---------- Detail Modal ----------
+  // ---------- Detail Sheet ----------
   function openDetailModal(id) {
     const spot = getAllSpots().find((s) => s.id === id);
     if (!spot) return;
@@ -908,77 +833,66 @@
     const ytInfo = extractYouTubeInfo(directVideoUrl);
 
     container.innerHTML = `
-      <div class="modal-header">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="sheet-header">
         <div>
-          <div class="card-badges" style="margin-bottom: 6px;">
-            <span class="tag-badge tag-badge--${variant}">${escapeHtml(spot.cospaTag || "コスパ最強")}</span>
-            <span class="meta-pill">${escapeHtml(spot.prefecture)}・${escapeHtml(spot.area)}</span>
-            <span class="meta-pill">${escapeHtml(spot.genre)}</span>
-            <span class="score-badge">コスパ ${escapeHtml(spot.cospaScore || 90)}</span>
+          <div class="card-eyebrow" style="margin-bottom:4px;">
+            <span class="card-tag-label card-tag-label--${variant}">${escapeHtml(spot.cospaTag || "コスパ最強")}</span>
+            <span>·</span>
+            <span>${escapeHtml(spot.prefecture)} ${escapeHtml(spot.area)}</span>
+            <span>·</span>
+            <span>スコア ${escapeHtml(spot.cospaScore || 90)}</span>
           </div>
-          <h2 class="modal-title">${escapeHtml(spot.name)}</h2>
-          <p class="modal-subtitle">🚉 ${escapeHtml(spot.station || "")} ／ 予算 ${escapeHtml(spot.budgetTier)}</p>
+          <h2 class="sheet-title">${escapeHtml(spot.name)}</h2>
+          <p class="sheet-sub">${escapeHtml(spot.station || "")} · ${escapeHtml(spot.budgetTier)}</p>
         </div>
-        <button type="button" class="icon-close" data-close-dialog="detail-dialog" aria-label="閉じる">✕</button>
+        <button type="button" class="icon-close" data-close-dialog="detail-dialog" aria-label="閉じる">
+          <svg class="ic ic--sm" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
       </div>
 
-      <div class="signature-bar">
-        <span class="signature-menu">🍽 ${escapeHtml(spot.signatureMenu)}</span>
-        <span class="signature-price">${escapeHtml(spot.signaturePrice)}</span>
+      <div class="detail-dish">
+        <span class="detail-dish-name">${escapeHtml(spot.signatureMenu)}</span>
+        <span class="detail-dish-price">${escapeHtml(spot.signaturePrice)}</span>
       </div>
 
-      ${spot.catchCopy ? `<p class="card-catch">「${escapeHtml(spot.catchCopy)}」</p>` : ""}
+      <div class="detail-cta-grid">
+        <a class="btn btn--primary" href="${buildGoogleMapsUrl(spot)}" target="_blank" rel="noopener noreferrer">Googleマップ</a>
+        <a class="btn" href="${buildYouTubeUrl(spot)}" target="_blank" rel="noopener noreferrer">${directVideoUrl ? "紐づけ動画を再生" : "YouTubeショート"}</a>
+      </div>
 
-      <div class="detail-section">
-        <h3>🔥 コスパ最強の理由</h3>
+      <div class="detail-cta-row">
+        <button type="button" class="btn btn--sm${isFav ? " btn--accent" : ""}" id="detail-fav-btn">
+          ${isFav ? "★ 行きたい済" : "☆ 行きたい"}
+        </button>
+        <button type="button" class="btn btn--sm" id="detail-visited-btn">
+          ${isVisited ? "✓ 行った済" : "行ったにする"}
+        </button>
+        <a class="btn btn--sm" href="${buildInstagramUrl(spot)}" target="_blank" rel="noopener noreferrer">Instagram</a>
+        <button type="button" class="btn btn--sm" id="detail-share-btn">共有リンク</button>
+      </div>
+
+      <div class="detail-block">
+        <h3>コスパ最強の理由</h3>
         <p>${escapeHtml(spot.reason || "情報なし")}</p>
       </div>
 
-      ${
-        spot.snsAngle
-          ? `<div class="detail-section">
-              <h3>📱 SNS・YouTubeショート話題ポイント</h3>
-              <p>${escapeHtml(spot.snsAngle)}</p>
-            </div>`
-          : ""
-      }
+      ${spot.tips ? `<div class="detail-block"><h3>攻略メモ・注意点</h3><p>${escapeHtml(spot.tips)}</p></div>` : ""}
 
-      ${
-        spot.tips
-          ? `<div class="detail-section">
-              <h3>💡 狙い目・攻略ハック</h3>
-              <p>${escapeHtml(spot.tips)}</p>
-            </div>`
-          : ""
-      }
-
-      <div class="detail-section">
-        <h3>📍 アクセス・住所</h3>
-        <p>${escapeHtml(spot.address || "住所未登録")}</p>
+      <div class="detail-block">
+        <h3>住所</h3>
+        <p>${escapeHtml(spot.address || "未登録")}</p>
       </div>
 
-      <div class="detail-links">
-        <button type="button" class="btn${isFav ? " btn--accent" : ""}" id="detail-fav-btn">
-          ${isFav ? "⭐ 行きたい済" : "☆ 行きたいに追加"}
-        </button>
-        <button type="button" class="btn" id="detail-visited-btn">
-          ${isVisited ? "✅ 行った済" : "○ 行ったにする"}
-        </button>
-        <a class="btn btn--primary" href="${buildGoogleMapsUrl(spot)}" target="_blank" rel="noopener noreferrer">📍 Googleマップで開く</a>
-        <a class="btn" href="${buildYouTubeUrl(spot)}" target="_blank" rel="noopener noreferrer">${directVideoUrl ? "▶ 紐づけ動画を開く" : "🎥 YouTubeショート検索"}</a>
-        <a class="btn" href="${buildInstagramUrl(spot)}" target="_blank" rel="noopener noreferrer">📷 Instagram検索</a>
-        <button type="button" class="btn" id="detail-share-btn">🔗 リンク共有</button>
-      </div>
-
-      <div class="detail-section">
-        <h3>🎥 YouTubeショート動画（URLを貼るとここで再生できます）</h3>
+      <div class="detail-block">
+        <h3>YouTubeショート動画（URLを貼るとここで再生）</h3>
         ${
           ytInfo
             ? `<div class="video-embed-wrap">
                 <iframe
                   class="video-embed-frame${ytInfo.isShort ? "" : " video-embed-frame--wide"}"
                   src="https://www.youtube-nocookie.com/embed/${escapeHtml(ytInfo.id)}"
-                  title="${escapeHtml(spot.name)} YouTube動画"
+                  title="${escapeHtml(spot.name)} 動画"
                   loading="lazy"
                   allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                   allowfullscreen
@@ -987,22 +901,22 @@
             : ""
         }
         <div class="video-url-row">
-          <input type="url" id="detail-video-url" value="${escapeHtml(directVideoUrl)}" placeholder="https://www.youtube.com/shorts/... を貼って保存" />
+          <input type="url" id="detail-video-url" value="${escapeHtml(directVideoUrl)}" placeholder="https://www.youtube.com/shorts/..." />
           <button type="button" class="btn btn--sm btn--primary" id="detail-video-save">保存</button>
         </div>
       </div>
 
-      <div class="detail-section">
-        <h3>📝 自分用メモ（自動保存）</h3>
-        <textarea id="detail-memo" class="memo-input" rows="3" placeholder="例：今度○○さんと行く／11:30までに並ぶ／塩で食べるのが最高だった…">${escapeHtml(memo)}</textarea>
+      <div class="detail-block">
+        <h3>自分用メモ（自動保存）</h3>
+        <textarea id="detail-memo" class="memo-input" rows="2" placeholder="次回の注文や同行者メモなど">${escapeHtml(memo)}</textarea>
       </div>
 
-      ${spot.sourceNote ? `<p class="detail-source">情報メモ: ${escapeHtml(spot.sourceNote)}</p>` : ""}
+      ${spot.sourceNote ? `<p class="detail-source">${escapeHtml(spot.sourceNote)}</p>` : ""}
 
       ${
         spot.isCustom
-          ? `<div class="modal-footer">
-              <button type="button" class="btn btn--danger" id="detail-delete-btn">🗑 この自分追加店を削除</button>
+          ? `<div class="sheet-footer">
+              <button type="button" class="btn btn--danger btn--sm" id="detail-delete-btn">この自分追加店を削除</button>
             </div>`
           : ""
       }
@@ -1045,12 +959,12 @@
             });
             return;
           } catch {
-            // Fall through to clipboard copy
+            // Fall back to clipboard
           }
         }
         try {
           await navigator.clipboard.writeText(shareUrl);
-          showToast("このお店の共有リンクをコピーしました！");
+          showToast("共有リンクをコピーしました");
         } catch {
           showToast(shareUrl);
         }
@@ -1067,18 +981,18 @@
           savePersistedState();
           renderAll({ fitBounds: false });
           openDetailModal(spot.id);
-          showToast("紐づけ動画を解除しました");
+          showToast("動画リンクを解除しました");
           return;
         }
         if (!/^https?:\/\//i.test(val)) {
-          showToast("https:// から始まる動画URLを入力してください");
+          showToast("https:// から始まるURLを入力してください");
           return;
         }
         state.videoUrls[spot.id] = val;
         savePersistedState();
         renderAll({ fitBounds: false });
         openDetailModal(spot.id);
-        showToast("ショート動画URLを保存しました！");
+        showToast("ショート動画URLを保存しました");
       });
     }
 
@@ -1101,27 +1015,28 @@
   }
 
   function toggleFavorite(id) {
-    if (state.favorites[id]) {
-      delete state.favorites[id];
-    } else {
-      state.favorites[id] = true;
-    }
+    if (state.favorites[id]) delete state.favorites[id];
+    else state.favorites[id] = true;
     savePersistedState();
     renderAll({ fitBounds: false });
+    if (state.selectedId === id) {
+      const spot = getAllSpots().find((s) => s.id === id);
+      if (spot) renderPreviewCard(spot);
+    }
   }
 
   function toggleVisited(id) {
-    if (state.visited[id]) {
-      delete state.visited[id];
-    } else {
-      state.visited[id] = true;
-    }
+    if (state.visited[id]) delete state.visited[id];
+    else state.visited[id] = true;
     savePersistedState();
     renderAll({ fitBounds: false });
   }
 
   // ---------- Gacha ----------
   function runGacha() {
+    const menuDialog = document.getElementById("menu-dialog");
+    if (menuDialog && menuDialog.open) menuDialog.close();
+
     const pool = getFilteredSpots();
     const dialog = document.getElementById("gacha-dialog");
     const stage = document.getElementById("gacha-stage");
@@ -1133,14 +1048,14 @@
 
     if (pool.length === 0) {
       info.textContent = "候補が0件です";
-      stage.innerHTML = `<p>現在の絞り込み条件に該当するお店がありません。条件を緩めてお試しください！</p>`;
+      stage.innerHTML = `<p style="margin:0;color:var(--ink-muted);font-size:13px;">絞り込み条件を緩めてお試しください</p>`;
       return;
     }
 
-    info.textContent = `現在の候補 ${pool.length} 軒からランダム選出！`;
+    info.textContent = `現在の候補 ${pool.length} 軒からランダム選出`;
 
     let ticks = 0;
-    const maxTicks = 12;
+    const maxTicks = 10;
 
     gachaTimer = setInterval(() => {
       const candidate = pool[Math.floor(Math.random() * pool.length)];
@@ -1155,30 +1070,31 @@
       const variant = tagVariant(candidate.cospaTag);
       stage.innerHTML = `
         <div class="${isFinal ? "" : "gacha-rolling"}">
-          <div class="card-badges" style="justify-content:center; margin-bottom:8px;">
-            <span class="tag-badge tag-badge--${variant}">${escapeHtml(candidate.cospaTag || "コスパ最強")}</span>
-            <span class="meta-pill">${escapeHtml(candidate.prefecture)}・${escapeHtml(candidate.area)}</span>
-            <span class="score-badge">コスパ ${escapeHtml(candidate.cospaScore || 90)}</span>
-          </div>
+          <p class="card-eyebrow" style="justify-content:center;margin-bottom:6px;">
+            <span class="card-tag-label card-tag-label--${variant}">${escapeHtml(candidate.cospaTag || "コスパ")}</span>
+            <span>·</span>
+            <span>${escapeHtml(candidate.area)}</span>
+            <span>·</span>
+            <span>スコア ${escapeHtml(candidate.cospaScore || 90)}</span>
+          </p>
           <h3 class="gacha-name">${escapeHtml(candidate.name)}</h3>
-          <p class="card-station" style="margin:4px 0 10px;">🍽 ${escapeHtml(candidate.signatureMenu)}（${escapeHtml(candidate.signaturePrice)}）</p>
-          <p class="card-catch" style="margin-bottom:12px;">${escapeHtml(candidate.catchCopy || "")}</p>
+          <p style="margin:6px 0 12px;font-size:13px;color:var(--ink-muted);">${escapeHtml(candidate.signatureMenu)}（${escapeHtml(candidate.signaturePrice)}）</p>
           ${
             isFinal
-              ? `<div class="detail-links" style="justify-content:center;">
-                  <button type="button" class="btn btn--primary" id="gacha-open-detail">詳細を見る</button>
-                  <a class="btn" href="${buildYouTubeUrl(candidate)}" target="_blank" rel="noopener noreferrer">🎥 ショート</a>
-                  <a class="btn" href="${buildGoogleMapsUrl(candidate)}" target="_blank" rel="noopener noreferrer">📍 Googleマップ</a>
+              ? `<div class="detail-cta-row" style="justify-content:center;">
+                  <button type="button" class="btn btn--primary btn--sm" id="gacha-open-detail">詳細を見る</button>
+                  <a class="btn btn--sm" href="${buildYouTubeUrl(candidate)}" target="_blank" rel="noopener noreferrer">ショート</a>
+                  <a class="btn btn--sm" href="${buildGoogleMapsUrl(candidate)}" target="_blank" rel="noopener noreferrer">Googleマップ</a>
                 </div>`
-              : `<p style="font-size:12px; color:var(--text-muted); margin:0;">厳選中…</p>`
+              : `<p style="font-size:12px;color:var(--ink-subtle);margin:0;">選出中…</p>`
           }
         </div>
       `;
 
       if (isFinal) {
-        const detailBtn = document.getElementById("gacha-open-detail");
-        if (detailBtn) {
-          detailBtn.addEventListener("click", () => {
+        const openBtn = document.getElementById("gacha-open-detail");
+        if (openBtn) {
+          openBtn.addEventListener("click", () => {
             dialog.close();
             openDetailModal(candidate.id);
           });
@@ -1189,27 +1105,18 @@
 
   // ---------- Add Restaurant ----------
   function guessCoords(prefecture, area) {
-    for (const [key, coords] of Object.entries(AREA_DEFAULT_COORDS)) {
-      if (area.includes(key)) {
-        return [
-          coords[0] + (Math.random() - 0.5) * 0.004,
-          coords[1] + (Math.random() - 0.5) * 0.004,
-        ];
-      }
-    }
-    if (prefecture === "神奈川") {
-      return [35.4658 + (Math.random() - 0.5) * 0.01, 139.6223 + (Math.random() - 0.5) * 0.01];
-    }
-    return [35.6812 + (Math.random() - 0.5) * 0.01, 139.7671 + (Math.random() - 0.5) * 0.01];
+    const key = Object.keys(AREA_DEFAULT_COORDS).find((k) => area.includes(k));
+    const base = key ? AREA_DEFAULT_COORDS[key] : prefecture === "神奈川" ? [35.4658, 139.6223] : [35.6812, 139.7671];
+    return [base[0] + (Math.random() - 0.5) * 0.004, base[1] + (Math.random() - 0.5) * 0.004];
   }
 
-  function estimateBudgetMin(budgetTier, priceText) {
-    const m = String(priceText || "").replace(/,/g, "").match(/\d{3,5}/);
-    if (m) return Number(m[0]);
-    if (budgetTier === "〜1,000円") return 800;
-    if (budgetTier === "1,000〜2,000円") return 1300;
-    if (budgetTier === "2,000〜4,000円") return 2800;
-    return 4500;
+  function estimateBudgetMin(tier, priceStr) {
+    const match = String(priceStr || "").replace(/,/g, "").match(/\d{3,5}/);
+    if (match) return Number(match[0]);
+    if (tier === "〜1,000円") return 800;
+    if (tier === "1,000〜2,000円") return 1200;
+    if (tier === "2,000〜4,000円") return 2500;
+    return 4000;
   }
 
   function handleAddSubmit(event) {
@@ -1250,11 +1157,10 @@
       budgetMax: budgetMin + 500,
       signatureMenu: String(fd.get("signatureMenu") || "").trim(),
       signaturePrice,
-      cospaScore: Math.min(100, Math.max(70, Number(fd.get("cospaScore")) || 94)),
+      cospaScore: Math.min(99, Math.max(70, Number(fd.get("cospaScore")) || 93)),
       cospaTag: String(fd.get("cospaTag") || "原価バグ"),
       catchCopy: String(fd.get("catchCopy") || "").trim() || `${area}の注目コスパ最強スポット`,
-      reason: String(fd.get("reason") || "").trim() || "SNS・口コミで気になった自分追加スポット。",
-      snsAngle: "自分で発掘してマップへ追加",
+      reason: String(fd.get("reason") || "").trim() || "自分で追加した注目スポット。",
       tips: "",
       youtubeUrl: String(fd.get("youtubeUrl") || "").trim(),
       sourceNote: "ユーザー手動追加",
@@ -1271,7 +1177,7 @@
     renderAreaChips();
     renderAll({ fitBounds: false });
     selectSpot(newSpot.id, { scrollCard: true, flyTo: true });
-    showToast(`「${newSpot.name}」をマップに追加しました！`);
+    showToast(`「${newSpot.name}」を追加しました`);
   }
 
   // ---------- Export / Import ----------
@@ -1327,7 +1233,7 @@
         savePersistedState();
         renderAreaChips();
         renderAll({ fitBounds: false });
-        showToast("バックアップデータを読み込みました！");
+        showToast("バックアップを読み込みました");
       } catch {
         showToast("JSONファイルの形式が正しくありません");
       }
@@ -1335,19 +1241,27 @@
     reader.readAsText(file);
   }
 
-  // ---------- Event Wiring ----------
+  // ---------- Dialog Light-Dismiss Fallback (Safari support per Modern Web Guidance) ----------
   function setupDialogDismiss(dialogId) {
     const dialog = document.getElementById(dialogId);
     if (!dialog) return;
-    dialog.addEventListener("click", (e) => {
-      if (e.target === dialog) dialog.close();
-    });
+    if (!("closedBy" in HTMLDialogElement.prototype)) {
+      dialog.addEventListener("click", (event) => {
+        if (event.target !== dialog) return;
+        const rect = dialog.getBoundingClientRect();
+        const inside =
+          rect.top <= event.clientY &&
+          event.clientY <= rect.top + rect.height &&
+          rect.left <= event.clientX &&
+          event.clientX <= rect.left + rect.width;
+        if (!inside) dialog.close();
+      });
+    }
   }
 
+  // ---------- Event Wiring ----------
   function wireEvents() {
-    setupDialogDismiss("detail-dialog");
-    setupDialogDismiss("add-dialog");
-    setupDialogDismiss("gacha-dialog");
+    ["filter-dialog", "menu-dialog", "detail-dialog", "add-dialog", "gacha-dialog"].forEach(setupDialogDismiss);
 
     document.addEventListener("click", (e) => {
       const closeTarget = e.target.closest("[data-close-dialog]");
@@ -1362,8 +1276,20 @@
         openDetailModal(popupDetail.dataset.popupDetail);
         return;
       }
+
+      const prevFav = e.target.closest("[data-preview-fav]");
+      if (prevFav) {
+        e.stopPropagation();
+        toggleFavorite(prevFav.dataset.previewFav);
+        return;
+      }
     });
 
+    // Brand mark resets view
+    const brandReset = document.getElementById("btn-brand-reset");
+    if (brandReset) brandReset.addEventListener("click", resetFilters);
+
+    // Search
     const searchInput = document.getElementById("search-input");
     if (searchInput) {
       searchInput.addEventListener("input", () => {
@@ -1372,6 +1298,7 @@
       });
     }
 
+    // Sort
     const sortSelect = document.getElementById("sort-select");
     if (sortSelect) {
       sortSelect.addEventListener("change", () => {
@@ -1380,19 +1307,59 @@
       });
     }
 
-    const btnReset = document.getElementById("btn-reset");
-    if (btnReset) btnReset.addEventListener("click", resetFilters);
-
-    const btnToggleFilters = document.getElementById("btn-toggle-filters");
-    const chipsWrap = document.getElementById("filter-chips-wrap");
-    if (btnToggleFilters && chipsWrap) {
-      btnToggleFilters.addEventListener("click", () => {
-        const collapsed = chipsWrap.classList.toggle("is-collapsed");
-        btnToggleFilters.setAttribute("aria-expanded", String(!collapsed));
-        if (map) setTimeout(() => map.invalidateSize(), 120);
+    // Open Filter & Menu Sheets
+    const btnOpenFilter = document.getElementById("btn-open-filter");
+    if (btnOpenFilter) {
+      btnOpenFilter.addEventListener("click", () => {
+        const d = document.getElementById("filter-dialog");
+        if (d) d.showModal();
       });
     }
 
+    const btnOpenMenu = document.getElementById("btn-open-menu");
+    if (btnOpenMenu) {
+      btnOpenMenu.addEventListener("click", () => {
+        const d = document.getElementById("menu-dialog");
+        if (d) d.showModal();
+      });
+    }
+
+    // Quick Strip Chips
+    const quickStrip = document.getElementById("quick-strip");
+    if (quickStrip) {
+      quickStrip.addEventListener("click", (e) => {
+        const allBtn = e.target.closest("[data-quick='all']");
+        if (allBtn) {
+          resetFilters();
+          return;
+        }
+        const prefBtn = e.target.closest("[data-quick-pref]");
+        if (prefBtn) {
+          const val = prefBtn.dataset.quickPref;
+          state.filters.pref = state.filters.pref === val ? "ALL" : val;
+          state.filters.area = "ALL";
+          renderAreaChips();
+          renderAll({ fitBounds: true });
+          return;
+        }
+        const tagBtn = e.target.closest("[data-quick-tag]");
+        if (tagBtn) {
+          const val = tagBtn.dataset.quickTag;
+          state.filters.cospaTag = state.filters.cospaTag === val ? "ALL" : val;
+          renderStaticFilterChips();
+          renderAll({ fitBounds: false });
+          return;
+        }
+        const stBtn = e.target.closest("[data-quick-status]");
+        if (stBtn) {
+          const val = stBtn.dataset.quickStatus;
+          state.filters.status = state.filters.status === val ? "ALL" : val;
+          renderAll({ fitBounds: false });
+        }
+      });
+    }
+
+    // Filter Sheet Events
     const prefChips = document.getElementById("pref-chips");
     if (prefChips) {
       prefChips.addEventListener("click", (e) => {
@@ -1400,7 +1367,6 @@
         if (!btn) return;
         state.filters.pref = btn.dataset.pref;
         state.filters.area = "ALL";
-        prefChips.querySelectorAll(".chip").forEach((c) => c.classList.toggle("is-active", c === btn));
         renderAreaChips();
         renderAll({ fitBounds: true });
       });
@@ -1412,7 +1378,7 @@
         const btn = e.target.closest("[data-area]");
         if (!btn) return;
         state.filters.area = btn.dataset.area;
-        areaChips.querySelectorAll(".chip").forEach((c) => c.classList.toggle("is-active", c === btn));
+        renderAreaChips();
         renderAll({ fitBounds: true });
       });
     }
@@ -1423,13 +1389,13 @@
         const btn = e.target.closest("[data-status]");
         if (!btn) return;
         state.filters.status = btn.dataset.status;
-        statusChips.querySelectorAll(".chip").forEach((c) => c.classList.toggle("is-active", c === btn));
         renderAll({ fitBounds: false });
       });
     }
 
-    if (chipsWrap) {
-      chipsWrap.addEventListener("click", (e) => {
+    const filterDialog = document.getElementById("filter-dialog");
+    if (filterDialog) {
+      filterDialog.addEventListener("click", (e) => {
         const btn = e.target.closest("[data-filter-key]");
         if (!btn) return;
         const key = btn.dataset.filterKey;
@@ -1440,6 +1406,12 @@
       });
     }
 
+    const btnReset = document.getElementById("btn-reset");
+    if (btnReset) btnReset.addEventListener("click", resetFilters);
+    const btnResetInline = document.getElementById("btn-reset-inline");
+    if (btnResetInline) btnResetInline.addEventListener("click", resetFilters);
+
+    // Card List Click
     const listEl = document.getElementById("restaurant-list");
     if (listEl) {
       listEl.addEventListener("click", (e) => {
@@ -1452,77 +1424,105 @@
           const action = actionBtn.dataset.action;
           if (action === "fav") toggleFavorite(id);
           else if (action === "visited") toggleVisited(id);
-          else if (action === "detail") openDetailModal(id);
           return;
         }
 
         const card = e.target.closest(".spot-card");
         if (card) {
-          selectSpot(card.dataset.id, { scrollCard: false, flyTo: true });
+          const id = card.dataset.id;
+          if (isMobileViewport()) {
+            openDetailModal(id);
+          } else {
+            selectSpot(id, { scrollCard: false, flyTo: true });
+          }
         }
       });
     }
 
-    document.querySelectorAll("[data-jump]").forEach((btn) => {
-      btn.addEventListener("click", () => jumpMap(btn.dataset.jump));
-    });
+    // Mobile Floating Preview Card click opens detail
+    const previewCard = document.getElementById("map-preview-card");
+    if (previewCard) {
+      previewCard.addEventListener("click", (e) => {
+        if (e.target.closest("[data-stop-card]") || e.target.closest("[data-preview-fav]") || e.target.closest("[data-popup-detail]")) return;
+        if (state.selectedId) openDetailModal(state.selectedId);
+      });
+    }
 
+    // Mobile Floating Switch Pill
+    const mobileToggle = document.getElementById("mobile-view-toggle");
+    if (mobileToggle) {
+      mobileToggle.addEventListener("click", () => {
+        setMobileView(state.mobileView === "map" ? "list" : "map");
+      });
+    }
+
+    // Map Floating Actions
     const btnLocate = document.getElementById("btn-locate");
     if (btnLocate) {
       btnLocate.addEventListener("click", () => {
         if (!navigator.geolocation) {
-          showToast("このブラウザでは現在地取得に対応していません");
+          showToast("位置情報に対応していません");
           return;
         }
-        showToast("現在地を取得中...");
+        showToast("現在地を取得中…");
         navigator.geolocation.getCurrentPosition(
           (pos) => {
             const { latitude, longitude } = pos.coords;
             if (map && typeof window.L !== "undefined") {
               if (userLocationMarker) map.removeLayer(userLocationMarker);
               userLocationMarker = window.L.circleMarker([latitude, longitude], {
-                radius: 8,
+                radius: 7,
                 color: "#ffffff",
                 weight: 3,
-                fillColor: "#3b82f6",
+                fillColor: "#2563eb",
                 fillOpacity: 1,
               })
-                .bindPopup("📍 現在地")
+                .bindPopup("現在地")
                 .addTo(map);
               map.flyTo([latitude, longitude], 14, { duration: 0.6 });
-              showToast("現在地へ移動しました！");
+              showToast("現在地へ移動しました");
             }
           },
-          () => {
-            showToast("現在地の取得が許可されませんでした");
-          },
+          () => showToast("現在地が許可されませんでした"),
           { enableHighAccuracy: false, timeout: 8000 }
         );
       });
     }
 
-    const btnBoundsFilter = document.getElementById("btn-bounds-filter");
-    if (btnBoundsFilter) {
-      btnBoundsFilter.addEventListener("click", () => {
+    const btnBounds = document.getElementById("btn-bounds-filter");
+    if (btnBounds) {
+      btnBounds.addEventListener("click", () => {
         state.filters.inBounds = !state.filters.inBounds;
-        btnBoundsFilter.classList.toggle("is-active", state.filters.inBounds);
-        btnBoundsFilter.setAttribute("aria-pressed", String(state.filters.inBounds));
+        btnBounds.classList.toggle("is-active", state.filters.inBounds);
+        btnBounds.setAttribute("aria-pressed", String(state.filters.inBounds));
         renderAll({ fitBounds: false });
-        showToast(state.filters.inBounds ? "表示中の地図範囲で絞り込み中" : "地図範囲の絞り込みを解除しました");
+        showToast(state.filters.inBounds ? "この地図範囲で絞り込み中" : "地図範囲の絞り込みを解除しました");
       });
     }
 
+    const btnGacha = document.getElementById("btn-gacha");
+    if (btnGacha) btnGacha.addEventListener("click", runGacha);
+    const menuGacha = document.getElementById("menu-gacha");
+    if (menuGacha) menuGacha.addEventListener("click", runGacha);
+    const btnReroll = document.getElementById("btn-gacha-reroll");
+    if (btnReroll) btnReroll.addEventListener("click", runGacha);
+
+    // Menu Sheet Actions
     const btnTheme = document.getElementById("btn-theme");
     if (btnTheme) {
       btnTheme.addEventListener("click", () => {
         applyTheme(state.theme === "dark" ? "light" : "dark");
         savePersistedState();
+        const menu = document.getElementById("menu-dialog");
+        if (menu) menu.close();
       });
     }
 
     const btnAdd = document.getElementById("btn-add");
     if (btnAdd) {
       btnAdd.addEventListener("click", () => {
+        const menu = document.getElementById("menu-dialog");
+        if (menu) menu.close();
         const dialog = document.getElementById("add-dialog");
         if (dialog) dialog.showModal();
       });
@@ -1531,33 +1531,24 @@
     const addForm = document.getElementById("add-form");
     if (addForm) addForm.addEventListener("submit", handleAddSubmit);
 
-    const btnGacha = document.getElementById("btn-gacha");
-    if (btnGacha) btnGacha.addEventListener("click", runGacha);
-    const btnReroll = document.getElementById("btn-gacha-reroll");
-    if (btnReroll) btnReroll.addEventListener("click", runGacha);
-
     const btnExport = document.getElementById("btn-export");
-    if (btnExport) btnExport.addEventListener("click", exportData);
+    if (btnExport) {
+      btnExport.addEventListener("click", () => {
+        exportData();
+        const menu = document.getElementById("menu-dialog");
+        if (menu) menu.close();
+      });
+    }
 
     const inputImport = document.getElementById("input-import");
     if (inputImport) {
       inputImport.addEventListener("change", () => {
         importData(inputImport.files && inputImport.files[0]);
         inputImport.value = "";
+        const menu = document.getElementById("menu-dialog");
+        if (menu) menu.close();
       });
     }
-
-    const workspace = document.querySelector(".workspace");
-    document.querySelectorAll(".mobile-tab").forEach((tab) => {
-      tab.addEventListener("click", () => {
-        const view = tab.dataset.view;
-        document.querySelectorAll(".mobile-tab").forEach((t) => t.classList.toggle("is-active", t === tab));
-        if (workspace) workspace.setAttribute("data-mobile-view", view);
-        if ((view === "map" || view === "split") && map) {
-          setTimeout(() => map.invalidateSize(), 120);
-        }
-      });
-    });
   }
 
   // ---------- Bootstrap ----------
@@ -1585,7 +1576,9 @@
     renderAreaChips();
     initMap();
     wireEvents();
+    setMobileView("map");
     renderAll({ fitBounds: true });
+
     requestAnimationFrame(() => {
       if (map) {
         map.invalidateSize();
