@@ -150,7 +150,6 @@ textarea:focus-visible {
   gap: 8px;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
-  transform: translate3d(0, 0, 0);
 }
 
 .search-bar-shell {
@@ -161,7 +160,8 @@ textarea:focus-visible {
   padding: 0 6px 0 12px;
   border-radius: 999px;
   background: var(--bg);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-xs);
   max-width: 680px;
   width: 100%;
 }
@@ -207,14 +207,19 @@ textarea:focus-visible {
   width: 100%;
   min-width: 0;
   border: none;
+  border-radius: 0;
   background: transparent;
+  -webkit-appearance: none;
+  appearance: none;
   font-size: 16px;
   color: var(--ink);
+  opacity: 1;
   outline: none;
 }
 
 .search-field input::placeholder {
-  color: var(--ink-subtle);
+  color: var(--ink-muted);
+  opacity: 0.78;
 }
 
 .icon-btn {
@@ -645,7 +650,7 @@ textarea:focus-visible {
   position: fixed;
   left: 50%;
   bottom: calc(18px + env(safe-area-inset-bottom));
-  transform: translate3d(-50%, 0, 0);
+  transform: translateX(-50%);
   z-index: 1200;
   display: inline-flex;
   align-items: center;
@@ -665,7 +670,7 @@ textarea:focus-visible {
 }
 
 .mobile-switch-pill:active {
-  transform: translate3d(-50%, 0, 0) scale(0.96);
+  transform: translateX(-50%) scale(0.96);
 }
 
 .pill-count {
