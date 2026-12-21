@@ -331,7 +331,7 @@
     state.theme = theme;
     document.documentElement.setAttribute("data-theme", theme);
     const metaTheme = document.querySelector('meta[name="theme-color"]');
-    if (metaTheme) metaTheme.setAttribute("content", theme === "dark" ? "#0f1115" : "#f6f5f0");
+    if (metaTheme) metaTheme.setAttribute("content", theme === "dark" ? "#171a21" : "#ffffff");
     const themeLabel = document.getElementById("theme-label");
     if (themeLabel) themeLabel.textContent = theme === "dark" ? "ライトモードに切替" : "ダークモードに切替";
     updateMapTiles();
@@ -1617,6 +1617,12 @@
         map.invalidateSize();
         renderMapMarkers(getFilteredSpots(), true);
       }
+      setTimeout(() => {
+        if (map) {
+          map.invalidateSize();
+          renderMapMarkers(getFilteredSpots(), true);
+        }
+      }, 180);
       const targetSpotId = new URLSearchParams(window.location.search).get("spot");
       if (targetSpotId && getAllSpots().some((s) => s.id === targetSpotId)) {
         selectSpot(targetSpotId, { scrollCard: true, flyTo: true });
